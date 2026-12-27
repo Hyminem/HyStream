@@ -157,7 +157,7 @@ struct SystemCaptionStyle {
     static func current() -> SystemCaptionStyle {
         let domain = MACaptionAppearanceDomain.user
 
-        let scale = max(0.6, min(2.5, MACaptionAppearanceGetRelativeCharacterSize(domain)))
+        let scale = max(0.6, min(2.5, MACaptionAppearanceGetRelativeCharacterSize(domain, nil)))
         let fontSize = CGFloat(19.0) * scale
 
         let fontDesc = MACaptionAppearanceCopyFontDescriptorForStyle(domain, nil, .default).takeRetainedValue()

@@ -239,7 +239,6 @@ private struct NativeAVPlayerViewControllerRepresentable: UIViewControllerRepres
         vc.canStartPictureInPictureAutomaticallyFromInline = true
         vc.updatesNowPlayingInfoCenter = true
         vc.speeds = AVPlaybackSpeed.systemDefaultSpeeds
-        vc.allowedSubtitleOptionLanguages = nil
 
         if let overlay = vc.contentOverlayView {
             let label = CaptionPaddingLabel()
