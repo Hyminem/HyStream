@@ -1,0 +1,15 @@
+# Rust
+/target/
+
+# Generated & binary iOS artifacts (built in CI or via scripts)
+/ios/Frameworks/
+/ios/HyStream.xcodeproj/
+/ios/build/
+/dist/
+*.ipa
+*.xcarchive
+
+# macOS / Xcode clutter
+.DS_Store
+xcuserdata/
+*.xcuserstate
