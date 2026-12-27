@@ -52,7 +52,8 @@ targets:
       - framework: Frameworks/HyStreamCore.xcframework
         embed: false
       - framework: Frameworks/MobileVLCKit.xcframework
-        embed: false
+        embed: true
+        codeSign: false
       - sdk: AudioToolbox.framework
       - sdk: AVFoundation.framework
       - sdk: CFNetwork.framework
