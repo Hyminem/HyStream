@@ -271,6 +271,14 @@ impl HyStreamClient {
         Ok(handle.into())
     }
 
+    pub async fn get_file_url(
+        &self,
+        torrent_id: u64,
+        file_index: u32,
+    ) -> Result<String, HyStreamError> {
+        Ok(self.inner.get_file_url(torrent_id, file_index).await?)
+    }
+
     pub async fn get_stats(&self, torrent_id: u64) -> Result<StreamStats, HyStreamError> {
         let stats = self.inner.get_stats(torrent_id).await?;
         Ok(stats.into())

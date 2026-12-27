@@ -2,7 +2,53 @@ import SwiftUI
 
 struct HomeView: View {
     @ObservedObject var viewModel: HyStreamViewModel
-    @State private var showSettings: Bool = false
+
+    var body: some View {
+        TabView {
+            MagnetHomeTab(viewModel: viewModel)
+                .tabItem {
+                    Label("Magnet", systemImage: "bolt.fill")
+                }
+
+            DiscoverView(viewModel: viewModel)
+                .tabItem {
+                    Label("Khám phá", systemImage: "film.stack")
+                }
+
+            SettingsTab(viewModel: viewModel)
+                .tabItem {
+                    Label("Cài đặt", systemImage: "gearshape.fill")
+                }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $viewModel.showFilePicker) {
+            if let torrent = viewModel.resolvedTorrent {
+                FilePickerSheet(torrent: torrent) { selected in
+                    viewModel.selectVideoFile(selected)
+                }
+            }
+        }
+        .fullScreenCover(item: Binding(
+            get: { viewModel.activeStream.map(ActiveStreamWrapper.init) },
+            set: { if $0 == nil { viewModel.closePlayer() } }
+        )) { wrapper in
+            VLCPlayerScreen(
+                stream: wrapper.handle,
+                imdbId: viewModel.activeImdbId,
+                torrentSubtitles: viewModel.activeTorrentSubtitles,
+                preferredSubLang: viewModel.preferredSubtitleLang,
+                stats: viewModel.streamStats,
+                fetchTorrentFileURL: { tid, fidx in
+                    try await viewModel.getTorrentFileURL(torrentId: tid, fileIndex: fidx)
+                },
+                onClose: { viewModel.closePlayer() }
+            )
+        }
+    }
+}
+
+private struct MagnetHomeTab: View {
+    @ObservedObject var viewModel: HyStreamViewModel
 
     var body: some View {
         NavigationStack {
@@ -38,40 +84,8 @@ struct HomeView: View {
                     .padding(.bottom, 32)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                }
-            }
-            .sheet(isPresented: $viewModel.showFilePicker) {
-                if let torrent = viewModel.resolvedTorrent {
-                    FilePickerSheet(torrent: torrent) { selected in
-                        viewModel.selectVideoFile(selected)
-                    }
-                }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsSheet(viewModel: viewModel)
-                    .presentationDetents([.medium])
-            }
-            .fullScreenCover(item: Binding(
-                get: { viewModel.activeStream.map(ActiveStreamWrapper.init) },
-                set: { if $0 == nil { viewModel.closePlayer() } }
-            )) { wrapper in
-                VLCPlayerScreen(
-                    stream: wrapper.handle,
-                    stats: viewModel.streamStats,
-                    onClose: { viewModel.closePlayer() }
-                )
-            }
+            .navigationBarHidden(true)
         }
-        .preferredColorScheme(.dark)
     }
 
     private var headerCard: some View {
@@ -80,7 +94,7 @@ struct HomeView: View {
                 Text("HyStream")
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
-                Text("Dán magnet là xem ngay — không cần addon")
+                Text("Dán magnet là xem ngay — kèm OpenSubtitles")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -266,57 +280,99 @@ struct HomeView: View {
     }
 }
 
-private struct ActiveStreamWrapper: Identifiable {
-    let handle: StreamHandle
-    var id: String { "\(handle.torrentId)-\(handle.fileIndex)-\(handle.streamUrl)" }
-}
-
-private struct SettingsSheet: View {
+private struct SettingsTab: View {
     @ObservedObject var viewModel: HyStreamViewModel
-    @Environment(\.dismiss) private var dismiss
+    @State private var savedBanner: Bool = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Engine Rust (librqbit)") {
-                    HStack {
-                        Text("Cổng HTTP cục bộ")
-                        Spacer()
-                        Text(viewModel.localPort > 0 ? "127.0.0.1:\(viewModel.localPort)" : "Đang khởi tạo")
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(.secondary)
+                Section("Phụ đề (OpenSubtitles)") {
+                    Picker("Ngôn ngữ ưu tiên", selection: $viewModel.preferredSubtitleLang) {
+                        Text("Tiếng Việt (vie)").tag("vie")
+                        Text("English (eng)").tag("eng")
                     }
-                    HStack {
-                        Text("URL Scheme")
-                        Spacer()
-                        Text("magnet://")
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(.secondary)
+                    .onChange(of: viewModel.preferredSubtitleLang) { _ in
+                        viewModel.savePreferences()
                     }
                 }
 
-                Section("Bộ nhớ tạm") {
+                Section {
+                    Toggle("Internet Archive (Phim Public Domain)", isOn: $viewModel.providerConfig.enableInternetArchive)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("API chuẩn YTS v2 (tùy chọn)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("https://example.com/api/v2", text: $viewModel.providerConfig.ytsApiBaseUrl)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .font(.footnote.monospaced())
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Torznab / Prowlarr / Jackett URL (tùy chọn)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("http://192.168.1.x:9696/1/api", text: $viewModel.providerConfig.torznabUrl)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .font(.footnote.monospaced())
+                    }
+
+                    SecureField("Torznab API Key (nếu có)", text: $viewModel.providerConfig.torznabApiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .font(.footnote.monospaced())
+
+                    Button {
+                        viewModel.savePreferences()
+                        savedBanner = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                            savedBanner = false
+                        }
+                    } label: {
+                        HStack {
+                            Label("Lưu cấu hình nguồn tìm kiếm", systemImage: "checkmark.circle")
+                            if savedBanner {
+                                Spacer()
+                                Text("Đã lưu ✓")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.green)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Nguồn tìm kiếm phim (Tự cấu hình)")
+                } footer: {
+                    Text("Bạn có thể tự nhập địa chỉ API chuẩn YTS v2 (endpoint /list_movies.json) hoặc máy chủ Prowlarr/Jackett Torznab cá nhân để tìm và phát trực tiếp trong tab Khám phá.")
+                }
+
+                Section("Engine Rust (librqbit)") {
+                    LabeledContent("Cổng HTTP cục bộ", value: viewModel.localPort > 0 ? "127.0.0.1:\(viewModel.localPort)" : "Đang khởi tạo")
+                    LabeledContent("URL Scheme", value: "magnet://")
                     Button(role: .destructive) {
                         viewModel.clearCache()
-                        dismiss()
                     } label: {
                         Label("Xóa toàn bộ cache torrent tạm", systemImage: "trash")
                     }
                 }
 
                 Section("Thông tin") {
-                    LabeledContent("Ứng dụng", value: "HyStream 0.1.0")
-                    LabeledContent("Trình phát", value: "MobileVLCKit")
-                    LabeledContent("Core", value: "Rust + librqbit + UniFFI")
+                    LabeledContent("Ứng dụng", value: "HyStream 0.2.0")
+                    LabeledContent("Trình phát", value: "MobileVLCKit 3.7.2 + Cinema UI")
+                    LabeledContent("Phụ đề", value: "OpenSubtitles v3 + Torrent + Files")
                 }
             }
             .navigationTitle("Cài đặt")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Xong") { dismiss() }
-                }
-            }
         }
     }
+}
+
+private struct ActiveStreamWrapper: Identifiable {
+    let handle: StreamHandle
+    var id: String { "\(handle.torrentId)-\(handle.fileIndex)-\(handle.streamUrl)" }
 }

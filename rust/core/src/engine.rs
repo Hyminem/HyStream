@@ -254,21 +254,38 @@ impl HyStreamEngine {
             .get(TorrentIdOrHash::Id(tid))
             .ok_or(HyStreamError::TorrentNotFound(torrent_id))?;
 
-        let (file_name, size_bytes, mime_type) = handle
+        let (file_name, size_bytes, mime_type, subtitle_indices) = handle
             .with_metadata(|meta| {
-                meta.file_infos.get(fidx).map(|fi| {
+                let target = meta.file_infos.get(fidx).map(|fi| {
                     let path = fi.relative_filename.to_string_lossy().to_string();
                     let name = crate::selector::file_name_from_path(&path);
                     let mime = crate::selector::mime_type_for_path(&path);
                     (name, fi.len, mime)
-                })
+                });
+                let sub_idxs: Vec<usize> = meta
+                    .file_infos
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, fi)| {
+                        fi.len > 0
+                            && fi.len <= 10 * 1024 * 1024
+                            && crate::selector::is_subtitle_path(
+                                &fi.relative_filename.to_string_lossy(),
+                            )
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                target.map(|(name, len, mime)| (name, len, mime, sub_idxs))
             })
             .map_err(|e| HyStreamError::Internal(format!("metadata unavailable: {e:#}")))?
             .ok_or(HyStreamError::InvalidFileIndex(file_index))?;
 
-        // Focus bandwidth on the chosen video file only.
-        let mut only_files = HashSet::with_capacity(1);
+        // Focus bandwidth on the chosen video file + any bundled subtitle files.
+        let mut only_files = HashSet::with_capacity(1 + subtitle_indices.len());
         only_files.insert(fidx);
+        for sidx in subtitle_indices {
+            only_files.insert(sidx);
+        }
         if let Err(err) = self.session.update_only_files(&handle, &only_files).await {
             warn!(torrent_id, file_index, "update_only_files warning: {err:#}");
         }
@@ -295,6 +312,30 @@ impl HyStreamEngine {
             mime_type,
             stream_url,
         })
+    }
+
+    /// Returns a loopback HTTP URL for any file in an active torrent (e.g., bundled .srt/.ass subtitle).
+    pub async fn get_file_url(&self, torrent_id: u64, file_index: u32) -> Result<String> {
+        let tid = torrent_id as usize;
+        let fidx = file_index as usize;
+
+        let handle = self
+            .session
+            .get(TorrentIdOrHash::Id(tid))
+            .ok_or(HyStreamError::TorrentNotFound(torrent_id))?;
+
+        let file_name = handle
+            .with_metadata(|meta| {
+                meta.file_infos.get(fidx).map(|fi| {
+                    let path = fi.relative_filename.to_string_lossy().to_string();
+                    crate::selector::file_name_from_path(&path)
+                })
+            })
+            .map_err(|e| HyStreamError::Internal(format!("metadata unavailable: {e:#}")))?
+            .ok_or(HyStreamError::InvalidFileIndex(file_index))?;
+
+        self.ensure_server_alive().await?;
+        Ok(self.server.lock().await.stream_url(tid, fidx, &file_name))
     }
 
     pub async fn get_stats(&self, torrent_id: u64) -> Result<StreamStats> {

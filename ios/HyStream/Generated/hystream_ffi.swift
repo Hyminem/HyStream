@@ -535,6 +535,8 @@ public protocol HyStreamClientProtocol: AnyObject, Sendable {
     
     func ensureServerAlive() async throws  -> UInt16
     
+    func getFileUrl(torrentId: UInt64, fileIndex: UInt32) async throws  -> String
+    
     func getStats(torrentId: UInt64) async throws  -> StreamStats
     
     func localPort() async  -> UInt16
@@ -632,6 +634,23 @@ open func ensureServerAlive()async throws  -> UInt16  {
             completeFunc: ffi_hystream_ffi_rust_future_complete_u16,
             freeFunc: ffi_hystream_ffi_rust_future_free_u16,
             liftFunc: FfiConverterUInt16.lift,
+            errorHandler: FfiConverterTypeHyStreamError_lift
+        )
+}
+    
+open func getFileUrl(torrentId: UInt64, fileIndex: UInt32)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_hystream_ffi_fn_method_hystreamclient_get_file_url(
+                    self.uniffiClonePointer(),
+                    FfiConverterUInt64.lower(torrentId),FfiConverterUInt32.lower(fileIndex)
+                )
+            },
+            pollFunc: ffi_hystream_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_hystream_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_hystream_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeHyStreamError_lift
         )
 }
@@ -1831,6 +1850,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hystream_ffi_checksum_method_hystreamclient_ensure_server_alive() != 23493) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hystream_ffi_checksum_method_hystreamclient_get_file_url() != 7320) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hystream_ffi_checksum_method_hystreamclient_get_stats() != 17508) {

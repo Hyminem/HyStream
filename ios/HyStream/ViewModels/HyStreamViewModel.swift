@@ -15,9 +15,14 @@ final class HyStreamViewModel: ObservableObject {
     @Published var resolvedTorrent: ResolvedTorrent?
     @Published var showFilePicker: Bool = false
     @Published var activeStream: StreamHandle?
+    @Published var activeImdbId: String?
+    @Published var activeTorrentSubtitles: [SubtitleFileInfo] = []
     @Published var streamStats: StreamStats?
+
     @Published var autoPlayLargest: Bool = true
     @Published var maxPeers: Double = 50
+    @Published var preferredSubtitleLang: String = "vie"
+    @Published var providerConfig: CustomProviderConfig = CustomProviderConfig()
     @Published var recents: [RecentMagnet] = []
 
     private var client: HyStreamClient?
@@ -26,8 +31,11 @@ final class HyStreamViewModel: ObservableObject {
     private var pendingMagnetURL: String?
 
     private let recentsKey = "hystream.recent_magnets.v1"
+    private let providerConfigKey = "hystream.provider_config.v1"
+    private let preferredSubLangKey = "hystream.preferred_sub_lang.v1"
 
     init() {
+        loadPreferences()
         loadRecents()
         Task {
             await initializeEngine()
@@ -70,7 +78,7 @@ final class HyStreamViewModel: ObservableObject {
         }
     }
 
-    func pasteAndWatch() {
+    func pasteAndWatch(imdbId: String? = nil) {
         guard let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
               !clip.isEmpty
         else {
@@ -78,10 +86,10 @@ final class HyStreamViewModel: ObservableObject {
             return
         }
         magnetInput = clip
-        openMagnet(clip)
+        openMagnet(clip, imdbId: imdbId)
     }
 
-    func openMagnet(_ rawInput: String) {
+    func openMagnet(_ rawInput: String, imdbId: String? = nil) {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isValidMagnet(input: trimmed) else {
             errorMessage = "Link cần bắt đầu bằng magnet:?xt=urn:btih:... hoặc mã infohash 40 ký tự."
@@ -97,6 +105,7 @@ final class HyStreamViewModel: ObservableObject {
         cancelResolve()
         errorMessage = nil
         isResolving = true
+        activeImdbId = imdbId
         statusMessage = "Đang kết nối DHT & tải metadata..."
 
         resolveTask = Task { [weak self] in
@@ -112,6 +121,7 @@ final class HyStreamViewModel: ObservableObject {
                 if Task.isCancelled { return }
 
                 self.resolvedTorrent = resolved
+                self.activeTorrentSubtitles = resolved.subtitleFiles
                 self.saveRecent(title: resolved.name, infoHash: resolved.infoHash, magnetUri: trimmed)
 
                 let nonSampleVideos = resolved.videoFiles.filter { !$0.isLikelySample }
@@ -150,6 +160,17 @@ final class HyStreamViewModel: ObservableObject {
         }
     }
 
+    func getTorrentFileURL(torrentId: UInt64, fileIndex: UInt32) async throws -> URL {
+        guard let client else {
+            throw HyStreamError.EngineInit(message: "Engine chưa sẵn sàng")
+        }
+        let raw = try await client.getFileUrl(torrentId: torrentId, fileIndex: fileIndex)
+        guard let url = URL(string: raw) else {
+            throw HyStreamError.Internal(message: "URL file không hợp lệ")
+        }
+        return url
+    }
+
     func cancelResolve() {
         resolveTask?.cancel()
         resolveTask = nil
@@ -161,6 +182,8 @@ final class HyStreamViewModel: ObservableObject {
         stopStatsPolling()
         let streamToStop = activeStream
         activeStream = nil
+        activeImdbId = nil
+        activeTorrentSubtitles = []
         streamStats = nil
 
         guard let client, let stream = streamToStop else { return }
@@ -186,6 +209,13 @@ final class HyStreamViewModel: ObservableObject {
         }
     }
 
+    func savePreferences() {
+        if let data = try? JSONEncoder().encode(providerConfig) {
+            UserDefaults.standard.set(data, forKey: providerConfigKey)
+        }
+        UserDefaults.standard.set(preferredSubtitleLang, forKey: preferredSubLangKey)
+    }
+
     func handleScenePhaseChange(_ phase: ScenePhase) {
         guard let client else { return }
         switch phase {
@@ -197,7 +227,6 @@ final class HyStreamViewModel: ObservableObject {
                 try? await client.resumeAll()
             }
         case .background:
-            // Only pause peers if no active playback session is running.
             if activeStream == nil {
                 Task {
                     try? await client.pauseAll()
@@ -249,7 +278,7 @@ final class HyStreamViewModel: ObservableObject {
             try session.setCategory(.playback, mode: .moviePlayback, options: [])
             try session.setActive(true)
         } catch {
-            // Non-fatal: VLCKit still plays even if audio session category update warns.
+            // Non-fatal
         }
     }
 
@@ -264,6 +293,16 @@ final class HyStreamViewModel: ObservableObject {
         resourceValues.isExcludedFromBackup = true
         try? torrentDir.setResourceValues(resourceValues)
         return torrentDir
+    }
+
+    private func loadPreferences() {
+        if let data = UserDefaults.standard.data(forKey: providerConfigKey),
+           let decoded = try? JSONDecoder().decode(CustomProviderConfig.self, from: data) {
+            providerConfig = decoded
+        }
+        if let lang = UserDefaults.standard.string(forKey: preferredSubLangKey), !lang.isEmpty {
+            preferredSubtitleLang = lang
+        }
     }
 
     private func loadRecents() {
