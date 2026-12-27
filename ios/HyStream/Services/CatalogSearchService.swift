@@ -137,13 +137,49 @@ final class CatalogSearchService {
         return results.sorted { $0.seeders > $1.seeders }
     }
 
+    func testCustomProvider(config: CustomProviderConfig) async -> String {
+        let ytsBase = config.ytsApiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let torznab = config.torznabUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if ytsBase.isEmpty && torznab.isEmpty {
+            return "Chưa nhập URL API nào. Hiện chỉ đang bật Internet Archive."
+        }
+
+        var parts: [String] = []
+        if !ytsBase.isEmpty {
+            let res = await searchYtsCompatibleAPI(baseUrl: ytsBase, query: "a")
+            if res.isEmpty {
+                parts.append("API YTS v2: Không trả về kết quả (kiểm tra lại domain/mạng)")
+            } else {
+                parts.append("API YTS v2: Kết nối OK (\(res.count) luồng)")
+            }
+        }
+        if !torznab.isEmpty {
+            let res = await searchTorznab(baseUrl: torznab, apiKey: config.torznabApiKey, query: "test", imdbId: nil)
+            parts.append("Torznab: Nhận \(res.count) kết quả")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: - User-configured YTS-v2 compatible JSON API
 
     private func searchYtsCompatibleAPI(baseUrl: String, query: String) async -> [SearchStreamResult] {
-        let normalized = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
-        let endpoint = normalized.hasSuffix("/list_movies.json")
-            ? normalized
-            : "\(normalized)/list_movies.json"
+        var normalized = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !normalized.lowercased().hasPrefix("http://") && !normalized.lowercased().hasPrefix("https://") {
+            normalized = "https://\(normalized)"
+        }
+        while normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+
+        let endpoint: String
+        if normalized.hasSuffix("/list_movies.json") {
+            endpoint = normalized
+        } else if normalized.hasSuffix("/api/v2") {
+            endpoint = "\(normalized)/list_movies.json"
+        } else {
+            endpoint = "\(normalized)/api/v2/list_movies.json"
+        }
 
         guard var comps = URLComponents(string: endpoint) else { return [] }
         comps.queryItems = [

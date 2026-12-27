@@ -16,8 +16,8 @@ settings:
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
 
 targets:
   HyStream:
@@ -56,6 +56,7 @@ targets:
         codeSign: false
       - sdk: AudioToolbox.framework
       - sdk: AVFoundation.framework
+      - sdk: AVKit.framework
       - sdk: CFNetwork.framework
       - sdk: CoreFoundation.framework
       - sdk: CoreGraphics.framework
@@ -63,6 +64,7 @@ targets:
       - sdk: CoreText.framework
       - sdk: CoreVideo.framework
       - sdk: Foundation.framework
+      - sdk: MediaAccessibility.framework
       - sdk: MediaPlayer.framework
       - sdk: OpenGLES.framework
       - sdk: QuartzCore.framework

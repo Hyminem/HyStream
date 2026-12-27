@@ -22,6 +22,7 @@ final class HyStreamViewModel: ObservableObject {
     @Published var autoPlayLargest: Bool = true
     @Published var maxPeers: Double = 50
     @Published var preferredSubtitleLang: String = "vie"
+    @Published var playerEnginePreference: PlayerEnginePreference = .auto
     @Published var providerConfig: CustomProviderConfig = CustomProviderConfig()
     @Published var recents: [RecentMagnet] = []
 
@@ -33,6 +34,7 @@ final class HyStreamViewModel: ObservableObject {
     private let recentsKey = "hystream.recent_magnets.v1"
     private let providerConfigKey = "hystream.provider_config.v1"
     private let preferredSubLangKey = "hystream.preferred_sub_lang.v1"
+    private let playerEngineKey = "hystream.player_engine.v1"
 
     init() {
         loadPreferences()
@@ -214,6 +216,7 @@ final class HyStreamViewModel: ObservableObject {
             UserDefaults.standard.set(data, forKey: providerConfigKey)
         }
         UserDefaults.standard.set(preferredSubtitleLang, forKey: preferredSubLangKey)
+        UserDefaults.standard.set(playerEnginePreference.rawValue, forKey: playerEngineKey)
     }
 
     func handleScenePhaseChange(_ phase: ScenePhase) {
@@ -302,6 +305,10 @@ final class HyStreamViewModel: ObservableObject {
         }
         if let lang = UserDefaults.standard.string(forKey: preferredSubLangKey), !lang.isEmpty {
             preferredSubtitleLang = lang
+        }
+        if let rawEngine = UserDefaults.standard.string(forKey: playerEngineKey),
+           let engine = PlayerEnginePreference(rawValue: rawEngine) {
+            playerEnginePreference = engine
         }
     }
 

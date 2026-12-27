@@ -32,11 +32,12 @@ struct HomeView: View {
             get: { viewModel.activeStream.map(ActiveStreamWrapper.init) },
             set: { if $0 == nil { viewModel.closePlayer() } }
         )) { wrapper in
-            VLCPlayerScreen(
+            PlayerRouterScreen(
                 stream: wrapper.handle,
                 imdbId: viewModel.activeImdbId,
                 torrentSubtitles: viewModel.activeTorrentSubtitles,
                 preferredSubLang: viewModel.preferredSubtitleLang,
+                enginePreference: viewModel.playerEnginePreference,
                 stats: viewModel.streamStats,
                 fetchTorrentFileURL: { tid, fidx in
                     try await viewModel.getTorrentFileURL(torrentId: tid, fileIndex: fidx)
@@ -283,10 +284,27 @@ private struct MagnetHomeTab: View {
 private struct SettingsTab: View {
     @ObservedObject var viewModel: HyStreamViewModel
     @State private var savedBanner: Bool = false
+    @State private var isTestingApi: Bool = false
+    @State private var apiTestResult: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Trình phát mặc định", selection: $viewModel.playerEnginePreference) {
+                        ForEach(PlayerEnginePreference.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .onChange(of: viewModel.playerEnginePreference) { _ in
+                        viewModel.savePreferences()
+                    }
+                } header: {
+                    Text("Trình phát video")
+                } footer: {
+                    Text("Trình phát iOS gốc hỗ trợ thanh tua Apple, PiP, AirPlay và đọc đúng kiểu chữ/màu nền phụ đề từ Cài đặt iPhone -> Trợ năng -> Phụ đề & Chú thích. Khi mở file .mkv/.avi, app tự chuyển mượt sang VLCKit.")
+                }
+
                 Section("Phụ đề (OpenSubtitles)") {
                     Picker("Ngôn ngữ ưu tiên", selection: $viewModel.preferredSubtitleLang) {
                         Text("Tiếng Việt (vie)").tag("vie")
@@ -301,7 +319,7 @@ private struct SettingsTab: View {
                     Toggle("Internet Archive (Phim Public Domain)", isOn: $viewModel.providerConfig.enableInternetArchive)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("API chuẩn YTS v2 (tùy chọn)")
+                        Text("API chuẩn YTS v2 (tùy chọn — chỉ cần dán domain hoặc /api/v2)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         TextField("https://example.com/api/v2", text: $viewModel.providerConfig.ytsApiBaseUrl)
@@ -345,10 +363,35 @@ private struct SettingsTab: View {
                             }
                         }
                     }
+
+                    Button {
+                        viewModel.savePreferences()
+                        isTestingApi = true
+                        apiTestResult = nil
+                        Task {
+                            apiTestResult = await CatalogSearchService.shared.testCustomProvider(config: viewModel.providerConfig)
+                            isTestingApi = false
+                        }
+                    } label: {
+                        HStack {
+                            Label("Kiểm tra kết nối API", systemImage: "network")
+                            Spacer()
+                            if isTestingApi {
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isTestingApi)
+
+                    if let apiTestResult {
+                        Text(apiTestResult)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text("Nguồn tìm kiếm phim (Tự cấu hình)")
                 } footer: {
-                    Text("Bạn có thể tự nhập địa chỉ API chuẩn YTS v2 (endpoint /list_movies.json) hoặc máy chủ Prowlarr/Jackett Torznab cá nhân để tìm và phát trực tiếp trong tab Khám phá.")
+                    Text("Hỗ trợ đầy đủ chuẩn YTS v2 (/api/v2/list_movies.json) và Torznab (Prowlarr/Jackett). Bạn chỉ cần nhập URL 1 lần và bấm Lưu.")
                 }
 
                 Section("Engine Rust (librqbit)") {
@@ -362,9 +405,9 @@ private struct SettingsTab: View {
                 }
 
                 Section("Thông tin") {
-                    LabeledContent("Ứng dụng", value: "HyStream 0.2.0")
-                    LabeledContent("Trình phát", value: "MobileVLCKit 3.7.2 + Cinema UI")
-                    LabeledContent("Phụ đề", value: "OpenSubtitles v3 + Torrent + Files")
+                    LabeledContent("Ứng dụng", value: "HyStream 0.3.0")
+                    LabeledContent("Trình phát", value: "iOS Native (AVKit) + VLCKit")
+                    LabeledContent("Phụ đề", value: "iOS Caption Style + OpenSubtitles v3")
                 }
             }
             .navigationTitle("Cài đặt")
